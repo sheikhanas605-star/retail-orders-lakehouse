@@ -1,0 +1,35 @@
+# Shortcuts for the commands you run most. Override dates like: make history START=2026-11-15 END=2026-12-14
+START ?= 2026-11-15
+END   ?= 2026-12-14
+
+.PHONY: venv up down psql history extract check test lint reset
+
+venv:            ## create the virtual environment and install packages
+	python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
+
+up:              ## start Postgres
+	docker compose up -d
+
+down:            ## stop Postgres (data is kept in the volume)
+	docker compose down
+
+psql:            ## open a SQL prompt on the shop database
+	docker compose exec postgres psql -U shop -d shop
+
+history:         ## generate START..END in Postgres
+	python -m generator.generate --start $(START) --end $(END)
+
+extract:         ## extract START..END to bronze
+	python -m extract.extract --start $(START) --end $(END)
+
+check:           ## distinct keys in bronze = rows in Postgres?
+	python -m scripts.check_counts
+
+test:            ## unit tests
+	pytest -q
+
+lint:
+	ruff check .
+
+reset:           ## wipe Postgres and the local lake, to start over
+	docker compose down -v && rm -rf lake
