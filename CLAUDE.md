@@ -1,0 +1,85 @@
+# Retail Orders Lakehouse: notes for Claude Code
+
+## What this is
+
+A portfolio project for Anas Sheikh (Data Engineer, 16 months at TELUS Digital, job hunting in India).
+A daily batch pipeline for a made-up online fashion store:
+
+Postgres (shop) -> extract -> S3 bronze (Parquet) -> PySpark / AWS Glue -> S3 silver -> dbt (DuckDB) star schema + marts,
+orchestrated by Airflow, infrastructure in Terraform, CI on GitHub Actions.
+
+The point is to show, in a public repo, skills his work history can't: Airflow, dbt and data tests, hand-written PySpark,
+AWS (S3, IAM, Glue) with Terraform, dimensional modelling, Docker and CI. It must stay small, finished and runnable,
+and demo-able in 5 minutes.
+
+## How we work
+
+- Anas runs everything and needs to explain every file in interviews. Before writing a file, say in 2-3 lines what it
+  does and why; after a step, tell him what to check. Prefer clear, plain code over clever code.
+- One task at a time. Run it, check the "done when" condition below, then move on.
+- Commit after each task passes with a message like `Day 2: dedupe bronze to silver`. Ask before pushing.
+- Ask before anything that costs money or deletes data: `terraform apply` / `destroy`, Glue job or crawler runs,
+  `make reset`, `docker compose down -v`, deleting S3 objects.
+- Never commit `.env`, AWS keys or Terraform state (see `.gitignore`). CI must not need AWS credentials.
+- Numbers in the README (rows, run times, number of tests, cost) must be measured, never invented.
+
+## Environment
+
+- Windows laptop, 16 GB RAM, WSL2 Ubuntu. The repo lives at `~/projects/retail-orders-lakehouse` (Linux home folder,
+  not `/mnt/c`, which is much slower).
+- Docker Desktop with WSL integration. Python virtual environment in `.venv` (`make venv`, then `source .venv/bin/activate`).
+- Java 17 for PySpark. AWS region `ap-south-1`. A $5 budget alert is set on the AWS account.
+- Settings live in `.env` (copy from `.env.example`). `LAKE_URI=./lake` for local runs, `s3://<bucket>` after Terraform.
+
+## Commands
+
+```
+make up        # Postgres 16 with the schema (docker compose)
+make history   # generate 15 Nov - 14 Dec 2026 of shop activity
+make extract   # extract the same dates to bronze
+make check     # distinct keys in bronze = rows in Postgres, per table
+make test      # pytest
+make lint      # ruff
+make reset     # wipe Postgres volume and the local lake (ask first)
+```
+
+## Design decisions already made (keep them)
+
+- Generator (`generator/`) is seeded by date, so a date always gives the same rows; `generated_days` makes reruns a no-op.
+  It adds late payments (~3%), duplicate payment events (~1%), status moves, customer city/tier changes (for SCD Type 2),
+  price changes, and a few bad rows (qty <= 0, missing email).
+- Extract (`extract/`): per-table windows recorded in `etl_watermarks`. A new date starts at the previous run's high
+  watermark; a rerun reuses its recorded window; the watermark is saved only after the Parquet file is written.
+  `order_items` has no `updated_at` and is pulled by its order's `order_ts`.
+- Bronze layout: `bronze/<table>/dt=YYYY-MM-DD/part-000.parquet`, fixed pyarrow schemas, rows sorted by primary key.
+
+## Plan and status
+
+Day 1 code is written and unit tested (12 tests) but has not had a full run yet.
+
+- [ ] **Day 1: source and bronze.** `make up && make history && make extract && make check && make test`.
+  Done when `make check` shows `ok` for all five tables and rerunning a date changes nothing.
+  Then `terraform apply` in `terraform/`, put the outputs in `.env`, and repeat the extract against S3.
+- [ ] **Day 2: PySpark bronze -> silver, then AWS Glue.** `spark/bronze_to_silver.py`: cast types, trim and lowercase
+  emails, keep the newest row per key with `ROW_NUMBER() OVER (PARTITION BY key ORDER BY updated_at DESC)`, send bad rows
+  (qty <= 0, missing keys, duplicate payment events) to `quarantine/` with a reason column, write silver partitioned by
+  `dt` with dynamic partition overwrite. pytest on tiny DataFrames. Then `terraform/glue.tf`: Glue service role, script
+  uploaded to S3, a Glue Spark job and a crawler over `silver/` in a Glue Data Catalog database; run it for one date and
+  compare with the local run. Done when tests pass, silver + quarantine rows = bronze rows, and Glue matches local.
+  This day backs up "Glue" on Anas's resume, so don't skip the Glue part. Glue runs cost cents each: run it a handful
+  of times only.
+- [ ] **Day 3: dbt.** dbt-duckdb reading silver from S3 (httpfs). Staging models, a customers snapshot (SCD Type 2 on
+  city and tier), `dim_customer`, `dim_product`, `dim_date`, `fct_payments`, incremental `fct_order_items` (unique key
+  `order_item_id`, one-day lookback), marts `mart_daily_sales`, `mart_customer_ltv`, `mart_delivery_sla`. Tests: unique,
+  not_null, relationships, accepted_values on status, line amount = qty x unit price, source freshness. Done when
+  `dbt build` passes and one day's revenue matches a hand-written query on Postgres.
+- [ ] **Day 4: Airflow.** Official docker-compose cut down to LocalExecutor; image adds Java, PySpark, and dbt in its own
+  venv. DAG `retail_daily`: generate -> extract (TaskGroup, one task per table) -> bronze_to_silver -> dbt build ->
+  row-count check, all using `{{ ds }}`. Retries, task timeouts, `on_failure_callback` alert. Done when a 30-day backfill
+  is green, a rerun changes nothing, and a failure demo (bad-row spike -> test fails -> alert -> fix -> rerun) works.
+- [ ] **Day 5: CI and README.** GitHub Actions: ruff, pytest, `dbt build` on a small seed in local DuckDB, no AWS keys.
+  README with architecture, 3-command quickstart, design decisions, data-quality checks, "what changes at 100x",
+  measured numbers, screenshots (Airflow grid, alert, dbt lineage).
+- [ ] **Day 6: understanding.** Walk through each file with Anas; mock interview on the project.
+
+Stretch, only after Day 5: Debezium + Kafka (Redpanda) CDC lane into `bronze_cdc/`.
