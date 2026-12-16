@@ -28,7 +28,7 @@ and demo-able in 5 minutes.
 - Windows laptop, 16 GB RAM, WSL2 Ubuntu. The repo lives at `~/projects/retail-orders-lakehouse` (Linux home folder,
   not `/mnt/c`, which is much slower).
 - Docker Desktop with WSL integration. Python virtual environment in `.venv` (`make venv`, then `source .venv/bin/activate`).
-- Java 17 for PySpark. AWS region `ap-south-1`. A $5 budget alert is set on the AWS account.
+- Java 17 for PySpark. AWS region `ap-southeast-2` (Sydney): the account is an AWS Projects account whose guardrail blocks other regions. A $5 budget alert is set on the AWS account.
 - Settings live in `.env` (copy from `.env.example`). `LAKE_URI=./lake` for local runs, `s3://<bucket>` after Terraform.
 
 ## Commands
@@ -55,9 +55,12 @@ make reset     # wipe Postgres volume and the local lake (ask first)
 
 ## Plan and status
 
-Day 1 code is written and unit tested (12 tests) but has not had a full run yet.
+Day 1 is done (15 Dec 2026): full run local and on S3, `make check` ok for all five tables
+(customers 2456, products 300, orders 15075, order_items 26301, payments 15198), 12 tests pass,
+a rerun of all 30 dates reproduced the same counts. Bucket: `retail-lakehouse-27c7e3` in ap-southeast-2.
+Next: Day 2.
 
-- [ ] **Day 1: source and bronze.** `make up && make history && make extract && make check && make test`.
+- [x] **Day 1: source and bronze.** `make up && make history && make extract && make check && make test`.
   Done when `make check` shows `ok` for all five tables and rerunning a date changes nothing.
   Then `terraform apply` in `terraform/`, put the outputs in `.env`, and repeat the extract against S3.
 - [ ] **Day 2: PySpark bronze -> silver, then AWS Glue.** `spark/bronze_to_silver.py`: cast types, trim and lowercase

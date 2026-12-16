@@ -1,7 +1,7 @@
 variable "region" {
   description = "AWS region for the lake"
   type        = string
-  default     = "ap-south-1" # Mumbai
+  default     = "ap-southeast-2" # Sydney: the AWS Projects account only allows this region
 }
 
 variable "bucket_prefix" {
