@@ -2,7 +2,7 @@
 START ?= 2026-11-15
 END   ?= 2026-12-14
 
-.PHONY: venv up down psql history extract check test lint reset
+.PHONY: venv up down psql history extract check silver test lint reset
 
 venv:            ## create the virtual environment and install packages
 	python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
@@ -24,6 +24,10 @@ extract:         ## extract START..END to bronze
 
 check:           ## distinct keys in bronze = rows in Postgres?
 	python -m scripts.check_counts
+
+
+silver:          ## PySpark bronze -> silver + quarantine for START..END, on the local lake
+	python -m spark.bronze_to_silver --start $(START) --end $(END) --lake ./lake
 
 test:            ## unit tests
 	pytest -q

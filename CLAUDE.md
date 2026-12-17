@@ -58,7 +58,11 @@ make reset     # wipe Postgres volume and the local lake (ask first)
 Day 1 is done (15 Dec 2026): full run local and on S3, `make check` ok for all five tables
 (customers 2456, products 300, orders 15075, order_items 26301, payments 15198), 12 tests pass,
 a rerun of all 30 dates reproduced the same counts. Bucket: `retail-lakehouse-27c7e3` in ap-southeast-2.
-Next: Day 2.
+Day 2 local part is done (18 Dec 2026): `spark/bronze_to_silver.py` + 7 Spark tests (19 tests total);
+`make silver` runs 30 days in ~35 s on the local lake, silver + quarantine = bronze for all tables
+(65 bad_qty, 143 duplicate_payment_event). Rules work within one dt; latest-version-across-dates is dbt's job.
+Local Spark is 4.1 on Python 3.14; Glue 5.0 is Spark 3.5, so avoid 4.x-only APIs.
+Next: Day 2 Glue part (`terraform/glue.tf`, then one Glue run compared with local).
 
 - [x] **Day 1: source and bronze.** `make up && make history && make extract && make check && make test`.
   Done when `make check` shows `ok` for all five tables and rerunning a date changes nothing.
