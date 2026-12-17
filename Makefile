@@ -2,7 +2,7 @@
 START ?= 2026-11-15
 END   ?= 2026-12-14
 
-.PHONY: venv up down psql history extract check silver test lint reset
+.PHONY: venv up down psql history extract check silver dbt-debug dbt freshness revenue test lint reset
 
 venv:            ## create the virtual environment and install packages
 	python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
@@ -28,6 +28,22 @@ check:           ## distinct keys in bronze = rows in Postgres?
 
 silver:          ## PySpark bronze -> silver + quarantine for START..END, on the local lake
 	python -m spark.bronze_to_silver --start $(START) --end $(END) --lake ./lake
+
+
+# dbt reads settings (LAKE_URI, AWS keys) from .env; set -a exports every variable it defines.
+DBT = set -a && . ./.env && set +a && cd dbt && DBT_PROFILES_DIR=. dbt
+
+dbt-debug:       ## check dbt can reach DuckDB and S3
+	$(DBT) debug
+
+dbt:             ## dbt build: models, snapshot and tests, in dependency order
+	$(DBT) build
+
+freshness:       ## is silver recent enough? (warn after 1 day, error after 3)
+	$(DBT) source freshness
+
+revenue:         ## one day's revenue: dbt mart vs Postgres (DATE=YYYY-MM-DD)
+	python -m scripts.check_revenue --date $(DATE)
 
 test:            ## unit tests
 	pytest -q

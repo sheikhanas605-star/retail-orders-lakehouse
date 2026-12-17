@@ -62,7 +62,19 @@ Day 2 local part is done (18 Dec 2026): `spark/bronze_to_silver.py` + 7 Spark te
 `make silver` runs 30 days in ~35 s on the local lake, silver + quarantine = bronze for all tables
 (65 bad_qty, 143 duplicate_payment_event). Rules work within one dt; latest-version-across-dates is dbt's job.
 Local Spark is 4.1 on Python 3.14; Glue 5.0 is Spark 3.5, so avoid 4.x-only APIs.
-Next: Day 2 Glue part (`terraform/glue.tf`, then one Glue run compared with local).
+Day 2 Glue part is BLOCKED: Glue role, policies, script upload and catalog database `retail_lakehouse` exist,
+but CreateJob/CreateCrawler return "Account 794339549096 is denied access" (an account-level block, not the SCP;
+Glue is supported on the Free plan). Anas is opening an AWS Support case. When unblocked: `terraform apply`
+adds the job + crawler, then run the job for 2026-12-14 and compare with local.
+Local silver and quarantine were uploaded to S3 (`aws s3 sync`) so dbt can read them meanwhile.
+
+Day 3 is done (18 Dec 2026): dbt 1.12 + dbt-duckdb in `dbt/`, reading silver on S3 (DuckDB credential_chain
+secret, so keys never appear in profiles or logs). `make dbt` = PASS 50, WARN 1 (25 customers without email,
+severity warn on purpose). Revenue for 15 Nov, 1 Dec and 14 Dec matches Postgres exactly (`make revenue DATE=`).
+Incremental rerun of fct_order_items processes 1808 rows (last 2 dates). Customer snapshot has no history yet:
+bronze holds only each customer's final state because all 30 days were generated before extracting;
+history appears once Airflow runs day by day (Day 4).
+Next: Day 4 (Airflow).
 
 - [x] **Day 1: source and bronze.** `make up && make history && make extract && make check && make test`.
   Done when `make check` shows `ok` for all five tables and rerunning a date changes nothing.

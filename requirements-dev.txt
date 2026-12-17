@@ -3,3 +3,5 @@ pytest>=8
 ruff>=0.5
 # Local Spark for the bronze -> silver job and its tests. On AWS, Glue provides Spark itself.
 pyspark>=4.1,<4.2
+# dbt + DuckDB for the star schema (Day 3)
+-r dbt/requirements.txt

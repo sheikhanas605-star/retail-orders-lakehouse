@@ -1,0 +1,16 @@
+# dbt turns silver (Parquet on S3 or in ./lake) into a star schema and marts, inside DuckDB.
+#   make dbt       # dbt build: models, snapshot and tests
+name: retail
+version: "1.0.0"
+profile: retail
+
+model-paths: ["models"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+
+models:
+  retail:
+    staging:
+      +materialized: view    # thin layer over silver: no copy, always current
+    marts:
+      +materialized: table   # dimensions, facts and marts are stored

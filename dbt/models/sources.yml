@@ -1,0 +1,20 @@
+# The silver tables written by spark/bronze_to_silver.py, read straight from Parquet.
+# {name} becomes the table name; dt comes from the folder names (hive partitioning).
+# silver keeps one row per key per date, so the staging models pick the newest version.
+sources:
+  - name: silver
+    config:
+      meta:
+        external_location: "read_parquet('{{ env_var('LAKE_URI') }}/silver/{name}/*/*.parquet', hive_partitioning = true)"
+      freshness:
+        warn_after: {count: 1, period: day}
+        error_after: {count: 3, period: day}
+      loaded_at_field: updated_at
+    tables:
+      - name: customers
+      - name: products
+      - name: orders
+      - name: order_items
+        config:
+          freshness: null   # no updated_at: items never change after the order is placed
+      - name: payments

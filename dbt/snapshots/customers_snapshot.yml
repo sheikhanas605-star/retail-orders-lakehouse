@@ -1,0 +1,11 @@
+# SCD Type 2 history of customers. Each dbt run compares stg_customers with the stored
+# history: a newer updated_at (a city or tier change) closes the old row and adds a new one.
+# The history lives only in the DuckDB file, so it grows with every daily run (Day 4).
+snapshots:
+  - name: customers_snapshot
+    relation: ref('stg_customers')
+    config:
+      unique_key: customer_id
+      strategy: timestamp
+      updated_at: updated_at
+      dbt_valid_to_current: "cast('9999-12-31' as timestamp)"

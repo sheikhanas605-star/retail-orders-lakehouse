@@ -24,6 +24,7 @@ terraform/.terraform.lock.hcl.bak
 dbt/target/
 dbt/logs/
 dbt/dbt_packages/
+dbt/.user.yml
 *.duckdb
 *.duckdb.wal
 
