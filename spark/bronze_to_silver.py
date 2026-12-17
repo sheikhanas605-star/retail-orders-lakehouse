@@ -188,7 +188,8 @@ def spark_session() -> SparkSession:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bronze -> silver for one or more run dates.")
+    # allow_abbrev=False: never match one of Glue's own arguments to ours by prefix.
+    parser = argparse.ArgumentParser(description="Bronze -> silver for one or more run dates.", allow_abbrev=False)
     parser.add_argument("--date", type=dt.date.fromisoformat, help="a single run date, YYYY-MM-DD")
     parser.add_argument("--start", type=dt.date.fromisoformat, help="first run date of a range")
     parser.add_argument("--end", type=dt.date.fromisoformat, help="last run date of a range (inclusive)")
@@ -214,7 +215,8 @@ def main() -> None:
         ok = run(spark, args.lake, days, tables)
     finally:
         spark.stop()
-    sys.exit(0 if ok else 1)
+    if not ok:
+        sys.exit(1)  # on success just return: Glue can mark an explicit sys.exit(0) as failed
 
 
 if __name__ == "__main__":

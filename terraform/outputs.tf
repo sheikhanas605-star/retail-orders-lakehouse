@@ -17,3 +17,15 @@ output "pipeline_secret_access_key" {
   value       = aws_iam_access_key.pipeline.secret
   sensitive   = true
 }
+
+output "glue_job_name" {
+  value = aws_glue_job.bronze_to_silver.name
+}
+
+output "glue_crawler_name" {
+  value = aws_glue_crawler.silver.name
+}
+
+output "glue_database" {
+  value = aws_glue_catalog_database.lake.name
+}
