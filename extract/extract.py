@@ -119,17 +119,16 @@ def extract_table(conn, fs, base: str, table: str, run_date: dt.date) -> int:
     path = write_partition(fs, base, table, run_date, data)
 
     # Only now, with the file safely written, record the watermark.
-    with conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO etl_watermarks (table_name, run_date, low_ts, high_ts, row_count)
-                VALUES (%s, %s, %s, %s, %s)
-                ON CONFLICT (table_name, run_date)
-                DO UPDATE SET row_count = EXCLUDED.row_count, extracted_at = now()
-                """,
-                (table, run_date, low, high, data.num_rows),
-            )
+    with conn, conn.cursor() as cur:  # commits only if the block finishes
+        cur.execute(
+            """
+            INSERT INTO etl_watermarks (table_name, run_date, low_ts, high_ts, row_count)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (table_name, run_date)
+            DO UPDATE SET row_count = EXCLUDED.row_count, extracted_at = now()
+            """,
+            (table, run_date, low, high, data.num_rows),
+        )
     label = "rerun" if is_rerun else "new"
     print(f"{run_date} {table:<12} {data.num_rows:>6} rows  [{low} -> {high})  {label}  {path}")
     return data.num_rows

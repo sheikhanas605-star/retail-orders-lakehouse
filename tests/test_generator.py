@@ -45,7 +45,7 @@ def test_payment_amount_matches_items():
     _, items, payments = rows.new_orders(DAY, ids, customer_ids, prices)
     totals = {}
     for i in items:
-        totals[i["order_id"]] = totals.get(i["order_id"], Decimal("0")) + abs(i["qty"]) * i["unit_price"]
+        totals[i["order_id"]] = totals.get(i["order_id"], Decimal(0)) + abs(i["qty"]) * i["unit_price"]
     for p in payments:
         assert p["amount"] == totals[p["order_id"]]
 

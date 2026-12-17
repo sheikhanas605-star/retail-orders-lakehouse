@@ -44,105 +44,104 @@ def next_id(cur, table: str, column: str) -> int:
 
 
 def run_day(conn, day: dt.date) -> None:
-    with conn:  # one transaction: the whole day lands, or none of it does
-        with conn.cursor() as cur:
-            cur.execute("SELECT 1 FROM generated_days WHERE day = %s", (day,))
-            if cur.fetchone():
-                print(f"{day}: already generated, skipping")
-                return
+    with conn, conn.cursor() as cur:  # one transaction: the whole day lands, or none of it does
+        cur.execute("SELECT 1 FROM generated_days WHERE day = %s", (day,))
+        if cur.fetchone():
+            print(f"{day}: already generated, skipping")
+            return
 
-            cur.execute("SELECT COUNT(*) FROM customers")
-            if cur.fetchone()[0] == 0:
-                customers, products = rows.bootstrap_rows(day - dt.timedelta(days=1))
-                insert(cur, "customers", customers)
-                insert(cur, "products", products)
-                print(f"bootstrap: {len(customers)} customers, {len(products)} products")
+        cur.execute("SELECT COUNT(*) FROM customers")
+        if cur.fetchone()[0] == 0:
+            customers, products = rows.bootstrap_rows(day - dt.timedelta(days=1))
+            insert(cur, "customers", customers)
+            insert(cur, "products", products)
+            print(f"bootstrap: {len(customers)} customers, {len(products)} products")
 
-            # 1. Payments held back from yesterday's orders arrive today.
+        # 1. Payments held back from yesterday's orders arrive today.
+        cur.execute(
+            """
+            SELECT o.order_id, SUM(ABS(oi.qty) * oi.unit_price)
+            FROM orders o
+            JOIN order_items oi ON oi.order_id = o.order_id
+            WHERE o.order_ts >= %s AND o.order_ts < %s
+              AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.order_id)
+            GROUP BY o.order_id
+            ORDER BY o.order_id
+            """,
+            (day - dt.timedelta(days=1), day),
+        )
+        unpaid = [(order_id, Decimal(total)) for order_id, total in cur.fetchall()]
+        late = rows.late_payments(day, next_id(cur, "payments", "payment_id"), unpaid)
+        insert(cur, "payments", late)
+
+        # 2. Some customers move city or change tier.
+        cur.execute("SELECT customer_id, city, tier FROM customers ORDER BY customer_id")
+        changes = rows.customer_changes(day, cur.fetchall())
+        for c in changes:
             cur.execute(
-                """
-                SELECT o.order_id, SUM(ABS(oi.qty) * oi.unit_price)
-                FROM orders o
-                JOIN order_items oi ON oi.order_id = o.order_id
-                WHERE o.order_ts >= %s AND o.order_ts < %s
-                  AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.order_id)
-                GROUP BY o.order_id
-                ORDER BY o.order_id
-                """,
-                (day - dt.timedelta(days=1), day),
+                "UPDATE customers SET city = %s, tier = %s, updated_at = %s WHERE customer_id = %s",
+                (c["city"], c["tier"], c["updated_at"], c["customer_id"]),
             )
-            unpaid = [(order_id, Decimal(total)) for order_id, total in cur.fetchall()]
-            late = rows.late_payments(day, next_id(cur, "payments", "payment_id"), unpaid)
-            insert(cur, "payments", late)
 
-            # 2. Some customers move city or change tier.
-            cur.execute("SELECT customer_id, city, tier FROM customers ORDER BY customer_id")
-            changes = rows.customer_changes(day, cur.fetchall())
-            for c in changes:
-                cur.execute(
-                    "UPDATE customers SET city = %s, tier = %s, updated_at = %s WHERE customer_id = %s",
-                    (c["city"], c["tier"], c["updated_at"], c["customer_id"]),
-                )
-
-            # 3. A few prices change.
-            cur.execute("SELECT product_id, price FROM products ORDER BY product_id")
-            price_moves = rows.price_changes(day, cur.fetchall())
-            for p in price_moves:
-                cur.execute(
-                    "UPDATE products SET price = %s, updated_at = %s WHERE product_id = %s",
-                    (p["price"], p["updated_at"], p["product_id"]),
-                )
-
-            # 4. New customers sign up.
-            signups = rows.new_customers(day, next_id(cur, "customers", "customer_id"))
-            insert(cur, "customers", signups)
-
-            # 5. New orders, items and on-time payments.
-            cur.execute("SELECT customer_id FROM customers ORDER BY customer_id")
-            customer_ids = [r[0] for r in cur.fetchall()]
-            cur.execute("SELECT product_id, price FROM products ORDER BY product_id")
-            prices = dict(cur.fetchall())
-            ids = {
-                "order": next_id(cur, "orders", "order_id"),
-                "order_item": next_id(cur, "order_items", "order_item_id"),
-                "payment": next_id(cur, "payments", "payment_id"),
-            }
-
-            # 6. Status moves for orders placed before today (decided before today's orders exist).
+        # 3. A few prices change.
+        cur.execute("SELECT product_id, price FROM products ORDER BY product_id")
+        price_moves = rows.price_changes(day, cur.fetchall())
+        for p in price_moves:
             cur.execute(
-                "SELECT order_id, status FROM orders WHERE status IN ('placed', 'shipped') "
-                "AND order_ts < %s ORDER BY order_id",
-                (day,),
+                "UPDATE products SET price = %s, updated_at = %s WHERE product_id = %s",
+                (p["price"], p["updated_at"], p["product_id"]),
             )
-            open_orders = cur.fetchall()
+
+        # 4. New customers sign up.
+        signups = rows.new_customers(day, next_id(cur, "customers", "customer_id"))
+        insert(cur, "customers", signups)
+
+        # 5. New orders, items and on-time payments.
+        cur.execute("SELECT customer_id FROM customers ORDER BY customer_id")
+        customer_ids = [r[0] for r in cur.fetchall()]
+        cur.execute("SELECT product_id, price FROM products ORDER BY product_id")
+        prices = dict(cur.fetchall())
+        ids = {
+            "order": next_id(cur, "orders", "order_id"),
+            "order_item": next_id(cur, "order_items", "order_item_id"),
+            "payment": next_id(cur, "payments", "payment_id"),
+        }
+
+        # 6. Status moves for orders placed before today (decided before today's orders exist).
+        cur.execute(
+            "SELECT order_id, status FROM orders WHERE status IN ('placed', 'shipped') "
+            "AND order_ts < %s ORDER BY order_id",
+            (day,),
+        )
+        open_orders = cur.fetchall()
+        cur.execute(
+            "SELECT order_id FROM orders WHERE status = 'delivered' AND updated_at >= %s "
+            "ORDER BY order_id",
+            (day - dt.timedelta(days=10),),
+        )
+        delivered = [r[0] for r in cur.fetchall()]
+
+        orders, items, payments = rows.new_orders(day, ids, customer_ids, prices)
+        insert(cur, "orders", orders)
+        insert(cur, "order_items", items)
+        insert(cur, "payments", payments)
+
+        moves = rows.status_moves(day, open_orders, delivered)
+        for m in moves:
             cur.execute(
-                "SELECT order_id FROM orders WHERE status = 'delivered' AND updated_at >= %s "
-                "ORDER BY order_id",
-                (day - dt.timedelta(days=10),),
+                "UPDATE orders SET status = %s, updated_at = %s WHERE order_id = %s",
+                (m["status"], m["updated_at"], m["order_id"]),
             )
-            delivered = [r[0] for r in cur.fetchall()]
 
-            orders, items, payments = rows.new_orders(day, ids, customer_ids, prices)
-            insert(cur, "orders", orders)
-            insert(cur, "order_items", items)
-            insert(cur, "payments", payments)
-
-            moves = rows.status_moves(day, open_orders, delivered)
-            for m in moves:
-                cur.execute(
-                    "UPDATE orders SET status = %s, updated_at = %s WHERE order_id = %s",
-                    (m["status"], m["updated_at"], m["order_id"]),
-                )
-
-            cur.execute(
-                "INSERT INTO generated_days (day, orders_created) VALUES (%s, %s)",
-                (day, len(orders)),
-            )
-            print(
-                f"{day}: {len(orders)} orders, {len(items)} items, {len(payments) + len(late)} payments "
-                f"({len(late)} late), {len(signups)} new customers, {len(changes)} customer changes, "
-                f"{len(price_moves)} price changes, {len(moves)} status moves"
-            )
+        cur.execute(
+            "INSERT INTO generated_days (day, orders_created) VALUES (%s, %s)",
+            (day, len(orders)),
+        )
+        print(
+            f"{day}: {len(orders)} orders, {len(items)} items, {len(payments) + len(late)} payments "
+            f"({len(late)} late), {len(signups)} new customers, {len(changes)} customer changes, "
+            f"{len(price_moves)} price changes, {len(moves)} status moves"
+        )
 
 
 def main() -> None:

@@ -170,7 +170,7 @@ def new_orders(
             "status": "placed",
             "updated_at": order_ts,
         })
-        total = Decimal("0")
+        total = Decimal(0)
         for product_id in rng.sample(product_ids, rng.choices([1, 2, 3, 4], [0.5, 0.3, 0.15, 0.05])[0]):
             qty = rng.choices([1, 2, 3], [0.8, 0.15, 0.05])[0]
             if rng.random() < P_BAD_QTY:
