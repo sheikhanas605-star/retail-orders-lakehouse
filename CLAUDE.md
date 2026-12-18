@@ -62,11 +62,12 @@ Day 2 local part is done (18 Dec 2026): `spark/bronze_to_silver.py` + 7 Spark te
 `make silver` runs 30 days in ~35 s on the local lake, silver + quarantine = bronze for all tables
 (65 bad_qty, 143 duplicate_payment_event). Rules work within one dt; latest-version-across-dates is dbt's job.
 Local Spark is 4.1 on Python 3.14; Glue 5.0 is Spark 3.5, so avoid 4.x-only APIs.
-Day 2 Glue part is BLOCKED: Glue role, policies, script upload and catalog database `retail_lakehouse` exist,
-but CreateJob/CreateCrawler return "Account 794339549096 is denied access" (an account-level block, not the SCP;
-Glue is supported on the Free plan). AWS Support case opened 18 Dec 2026; Billing passed it to the Glue
-service team, waiting on their reply. When unblocked: `terraform apply`
-adds the job + crawler, then run the job for 2026-12-14 and compare with local.
+Day 2 Glue part is done (19 Dec 2026): AWS lifted the account block on Glue (Support case from 18 Dec).
+`terraform apply` created job `retail-bronze-to-silver` and crawler `retail-silver`. Glue 5.0 run for
+2026-12-14 on S3 bronze: 86 s, 2 x G.1X, 172 DPU-seconds (~$0.02); counts match local exactly
+(customers 44, products 2, orders 1553, order_items 889 + 2 bad_qty, payments 504 + 5 duplicates).
+Crawler: 45 s, 5 tables `silver_<table>` in database `retail_lakehouse`, partitioned by dt
+(orders has 29 partitions on S3: 15 Nov is empty in the all-at-once Day 1 extract).
 Local silver and quarantine were uploaded to S3 (`aws s3 sync`) so dbt can read them meanwhile.
 
 Day 3 is done (18 Dec 2026): dbt 1.12 + dbt-duckdb in `dbt/`, reading silver on S3 (DuckDB credential_chain
@@ -95,7 +96,7 @@ Next: Day 5 (CI and README).
 - [x] **Day 1: source and bronze.** `make up && make history && make extract && make check && make test`.
   Done when `make check` shows `ok` for all five tables and rerunning a date changes nothing.
   Then `terraform apply` in `terraform/`, put the outputs in `.env`, and repeat the extract against S3.
-- [ ] **Day 2: PySpark bronze -> silver, then AWS Glue.** `spark/bronze_to_silver.py`: cast types, trim and lowercase
+- [x] **Day 2: PySpark bronze -> silver, then AWS Glue.** `spark/bronze_to_silver.py`: cast types, trim and lowercase
   emails, keep the newest row per key with `ROW_NUMBER() OVER (PARTITION BY key ORDER BY updated_at DESC)`, send bad rows
   (qty <= 0, missing keys, duplicate payment events) to `quarantine/` with a reason column, write silver partitioned by
   `dt` with dynamic partition overwrite. pytest on tiny DataFrames. Then `terraform/glue.tf`: Glue service role, script
