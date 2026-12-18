@@ -2,7 +2,7 @@
 START ?= 2026-11-15
 END   ?= 2026-12-14
 
-.PHONY: venv up down psql history extract check silver dbt-debug dbt freshness revenue airflow-up airflow-down test lint reset
+.PHONY: venv up down psql history extract check silver dbt-debug dbt freshness revenue airflow-up airflow-down backfill rerun quality demo-break demo-fix test lint reset
 
 venv:            ## create the virtual environment and install packages
 	python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
@@ -51,6 +51,24 @@ airflow-up:      ## build the Airflow image (first time takes a few minutes) and
 airflow-down:    ## stop Airflow and Postgres (data is kept in the volumes)
 	docker compose --profile airflow down
 
+AIRFLOW = docker compose --profile airflow exec airflow-scheduler airflow
+
+backfill:        ## run retail_daily for START..END, one day at a time, in Airflow
+	$(AIRFLOW) backfill create --dag-id retail_daily --from-date $(START) --to-date $(END) \
+		--max-active-runs 1 --reprocess-behavior failed
+
+rerun:           ## clear one day in Airflow so it runs again (DATE=YYYY-MM-DD)
+	$(AIRFLOW) tasks clear retail_daily --start-date $(DATE) --end-date $(DATE) --yes
+
+quality:         ## quarantine share per table for one day of the Airflow lake (DATE=YYYY-MM-DD)
+	LAKE_URI=./lake python -m scripts.check_quality --date $(DATE)
+
+demo-break:      ## failure demo: break 300 order lines of DATE in Postgres
+	python -m scripts.demo_bad_rows --date $(DATE) --break
+
+demo-fix:        ## failure demo: put them back
+	python -m scripts.demo_bad_rows --date $(DATE) --fix
+
 test:            ## unit tests
 	pytest -q
 
@@ -58,4 +76,4 @@ lint:
 	ruff check .
 
 reset:           ## wipe Postgres and the local lake, to start over
-	docker compose down -v && rm -rf lake
+	docker compose --profile airflow down -v && rm -rf lake dbt/retail.duckdb dbt/target alerts

@@ -10,7 +10,8 @@ LAKE_URI is a local folder (./lake) or an S3 bucket (s3://my-bucket).
 Each table's window comes from etl_watermarks (see windows.py). Rows are sorted by
 primary key and written with a fixed schema, the date's folder is emptied first, and
 the watermark row is saved only after the file is written. Running a date twice
-therefore writes the same rows to the same place.
+therefore writes the same rows to the same place. Rerunning an older date, once later dates
+have been extracted, keeps its bronze file as it is: the source has moved on since.
 """
 
 from __future__ import annotations
@@ -109,6 +110,15 @@ def extract_table(conn, fs, base: str, table: str, run_date: dt.date) -> int:
         )
         history = {day: (low, high) for day, low, high in cur.fetchall()}
     (low, high), is_rerun = compute_window(history, run_date)
+
+    # Bronze is the record of what the source looked like at the time. Once a later date has
+    # been extracted, rows from this window may have changed again (their updated_at moved on),
+    # so pulling the window again would return fewer rows. Keep the file we already have.
+    folder = f"{base.rstrip('/')}/bronze/{table}/dt={run_date.isoformat()}"
+    later_dates_done = any(day > run_date for day in history)
+    if is_rerun and later_dates_done and fs.get_file_info(f"{folder}/part-000.parquet").is_file:
+        print(f"{run_date} {table:<12} kept: later dates already extracted, bronze for this date is final")
+        return 0
 
     from psycopg2.extras import RealDictCursor
 

@@ -1,6 +1,6 @@
 """retail_daily: one shop day through the whole pipeline.
 
-    generate -> extract (one task per table) -> bronze_to_silver -> dbt build -> checks
+    generate -> extract (one task per table) -> bronze_to_silver -> check_quality -> dbt build -> checks
 
 Every task works on the run's date, {{ ds }}, and every step is idempotent, so rerunning a
 day (clearing it in the UI) gives the same result. Days run strictly in order
@@ -97,6 +97,12 @@ with DAG(
         "bronze_to_silver", "spark.bronze_to_silver --date {{ ds }}", timeout_minutes=20
     )
 
+    # Quality gate: stop before dbt if the day's quarantine share spikes (bad source data),
+    # so a broken day never reaches the marts. No retries: bad data does not fix itself.
+    check_quality = python_task(
+        "check_quality", "scripts.check_quality --date {{ ds }}", timeout_minutes=5, retries=0
+    )
+
     dbt_build = BashOperator(
         task_id="dbt_build",
         bash_command=f"cd {PROJECT}/dbt && DBT_PROFILES_DIR=. {DBT} --no-use-colors build",
@@ -109,4 +115,4 @@ with DAG(
         "check_revenue", "scripts.check_revenue --date {{ ds }}", timeout_minutes=5, retries=0
     )
 
-    generate >> extract >> bronze_to_silver >> dbt_build >> [check_counts, check_revenue]
+    generate >> extract >> bronze_to_silver >> check_quality >> dbt_build >> [check_counts, check_revenue]
