@@ -64,7 +64,8 @@ Day 2 local part is done (18 Dec 2026): `spark/bronze_to_silver.py` + 7 Spark te
 Local Spark is 4.1 on Python 3.14; Glue 5.0 is Spark 3.5, so avoid 4.x-only APIs.
 Day 2 Glue part is BLOCKED: Glue role, policies, script upload and catalog database `retail_lakehouse` exist,
 but CreateJob/CreateCrawler return "Account 794339549096 is denied access" (an account-level block, not the SCP;
-Glue is supported on the Free plan). Anas is opening an AWS Support case. When unblocked: `terraform apply`
+Glue is supported on the Free plan). AWS Support case opened 18 Dec 2026; Billing passed it to the Glue
+service team, waiting on their reply. When unblocked: `terraform apply`
 adds the job + crawler, then run the job for 2026-12-14 and compare with local.
 Local silver and quarantine were uploaded to S3 (`aws s3 sync`) so dbt can read them meanwhile.
 
@@ -74,7 +75,22 @@ severity warn on purpose). Revenue for 15 Nov, 1 Dec and 14 Dec matches Postgres
 Incremental rerun of fct_order_items processes 1808 rows (last 2 dates). Customer snapshot has no history yet:
 bronze holds only each customer's final state because all 30 days were generated before extracting;
 history appears once Airflow runs day by day (Day 4).
-Next: Day 4 (Airflow).
+
+Day 4 is done (18 Dec 2026): Airflow 3.4.1, LocalExecutor, behind the compose profile `airflow`
+(`make airflow-up`, UI http://localhost:8080, airflow / airflow). Image `retail-airflow:3.4.1` = official image
++ Java 21 (the base is Debian trixie, no Java 17) + project packages in `/opt/project-venv`; the repo is mounted
+at `/opt/project`. Airflow writes to the local `./lake` and uses dbt target `local` (no AWS keys in Airflow);
+the laptop's `make dbt` still uses target `s3`. DAG `retail_daily` has `end_date` 14 Dec 2026 (the demo data
+ends there) and runs history through `make backfill` (`--reprocess-behavior` is required with depends_on_past).
+After `make reset`, the 30-day backfill was green in 26 min (51 s per day on average); dim_customer has 3106
+versions for 2456 customers (650 later versions, up to 5). Rerun of all 30 days: the 24 lake and warehouse
+tables were identical (rows and content hash). Extract now keeps an older date's bronze file on rerun once later
+dates exist (the source has moved on; re-pulling would lose rows). Quality gate `check_quality` (max 5%
+quarantine per table per day; normal days peak at 2.2%) runs before dbt. Failure demo: `make demo-break DATE=2026-12-14`,
+`make rerun DATE=2026-12-14` -> order_items 33.9% quarantined, check_quality failed, dbt skipped, line in
+`alerts/alerts.log`; `make demo-fix` + rerun -> green and identical to before.
+S3 still holds the Day 1-3 lake (all-at-once extract); the Airflow lake with history is only local so far.
+Next: Day 5 (CI and README).
 
 - [x] **Day 1: source and bronze.** `make up && make history && make extract && make check && make test`.
   Done when `make check` shows `ok` for all five tables and rerunning a date changes nothing.
@@ -87,12 +103,12 @@ Next: Day 4 (Airflow).
   compare with the local run. Done when tests pass, silver + quarantine rows = bronze rows, and Glue matches local.
   This day backs up "Glue" on Anas's resume, so don't skip the Glue part. Glue runs cost cents each: run it a handful
   of times only.
-- [ ] **Day 3: dbt.** dbt-duckdb reading silver from S3 (httpfs). Staging models, a customers snapshot (SCD Type 2 on
+- [x] **Day 3: dbt.** dbt-duckdb reading silver from S3 (httpfs). Staging models, a customers snapshot (SCD Type 2 on
   city and tier), `dim_customer`, `dim_product`, `dim_date`, `fct_payments`, incremental `fct_order_items` (unique key
   `order_item_id`, one-day lookback), marts `mart_daily_sales`, `mart_customer_ltv`, `mart_delivery_sla`. Tests: unique,
   not_null, relationships, accepted_values on status, line amount = qty x unit price, source freshness. Done when
   `dbt build` passes and one day's revenue matches a hand-written query on Postgres.
-- [ ] **Day 4: Airflow.** Official docker-compose cut down to LocalExecutor; image adds Java, PySpark, and dbt in its own
+- [x] **Day 4: Airflow.** Official docker-compose cut down to LocalExecutor; image adds Java, PySpark, and dbt in its own
   venv. DAG `retail_daily`: generate -> extract (TaskGroup, one task per table) -> bronze_to_silver -> dbt build ->
   row-count check, all using `{{ ds }}`. Retries, task timeouts, `on_failure_callback` alert. Done when a 30-day backfill
   is green, a rerun changes nothing, and a failure demo (bad-row spike -> test fails -> alert -> fix -> rerun) works.
