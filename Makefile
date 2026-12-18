@@ -8,7 +8,7 @@ venv:            ## create the virtual environment and install packages
 	python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
 
 up:              ## start Postgres
-	docker compose up -d
+	docker compose up -d --wait
 
 down:            ## stop Postgres (data is kept in the volume)
 	docker compose down
