@@ -31,7 +31,10 @@ silver:          ## PySpark bronze -> silver + quarantine for START..END, on the
 
 
 # dbt reads settings (LAKE_URI, AWS keys) from .env; set -a exports every variable it defines.
-DBT = set -a && . ./.env && set +a && cd dbt && DBT_PROFILES_DIR=. dbt
+# A local lake path is made absolute first, because dbt runs from inside dbt/.
+DBT = set -a && . ./.env && set +a \
+	&& case "$$LAKE_URI" in s3://*) ;; *) LAKE_URI=$$(realpath -m "$$LAKE_URI") ;; esac \
+	&& cd dbt && DBT_PROFILES_DIR=. dbt
 
 dbt-debug:       ## check dbt can reach DuckDB and S3
 	$(DBT) debug
@@ -46,14 +49,16 @@ revenue:         ## one day's revenue: dbt mart vs Postgres (DATE=YYYY-MM-DD)
 	python -m scripts.check_revenue --date $(DATE)
 
 airflow-up:      ## build the Airflow image (first time takes a few minutes) and start it: http://localhost:8080
-	mkdir -p airflow/logs && docker compose --profile airflow up -d --build
+	mkdir -p airflow/logs && docker compose --profile airflow up -d --build --wait
 
 airflow-down:    ## stop Airflow and Postgres (data is kept in the volumes)
 	docker compose --profile airflow down
 
-AIRFLOW = docker compose --profile airflow exec airflow-scheduler airflow
+AIRFLOW = docker compose --profile airflow exec -T airflow-scheduler airflow
 
-backfill:        ## run retail_daily for START..END, one day at a time, in Airflow
+backfill:        ## run retail_daily for START..END, one day at a time, in Airflow (~51 s per day)
+	$(AIRFLOW) dags reserialize > /dev/null
+	$(AIRFLOW) dags unpause retail_daily
 	$(AIRFLOW) backfill create --dag-id retail_daily --from-date $(START) --to-date $(END) \
 		--max-active-runs 1 --reprocess-behavior failed
 

@@ -1,0 +1,91 @@
+# CI: every push and pull request gets a fresh Linux machine that
+#   1. lints the code and runs the unit tests
+#   2. runs the whole pipeline end to end on 3 days of data:
+#      empty Postgres -> generate -> extract -> bronze -> Spark -> silver -> dbt build -> checks
+# Everything stays on the runner (local lake folder, DuckDB file, dbt target "local"),
+# so CI needs no AWS credentials and costs nothing.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # A throwaway Postgres for the shop, like docker compose does locally.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: shop
+          POSTGRES_PASSWORD: shop
+          POSTGRES_DB: shop
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U shop -d shop"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: shop
+      PGPASSWORD: shop
+      PGDATABASE: shop
+      LAKE_URI: ${{ github.workspace }}/lake   # absolute: dbt runs from the dbt/ folder
+      DBT_TARGET: local
+      START: "2026-11-15"
+      END: "2026-11-17"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            dbt/requirements.txt
+
+      - uses: actions/setup-java@v4        # Spark runs on the JVM
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install packages
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Unit tests
+        run: pytest -q
+
+      - name: Create the shop tables
+        run: psql -v ON_ERROR_STOP=1 -f sql/schema.sql
+
+      - name: Generate 3 days of shop activity
+        run: python -m generator.generate --start $START --end $END
+
+      - name: Extract to bronze
+        run: python -m extract.extract --start $START --end $END
+
+      - name: Check every Postgres row reached bronze
+        run: python -m scripts.check_counts
+
+      - name: Bronze to silver with PySpark
+        run: python -m spark.bronze_to_silver --start $START --end $END --lake $LAKE_URI
+
+      - name: Quality gate on the last day
+        run: python -m scripts.check_quality --date $END
+
+      - name: dbt build (models, snapshot, tests)
+        working-directory: dbt
+        run: DBT_PROFILES_DIR=. dbt --no-use-colors build
+
+      - name: Revenue matches Postgres
+        run: python -m scripts.check_revenue --date $END
