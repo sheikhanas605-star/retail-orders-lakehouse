@@ -1,0 +1,13 @@
+# The Airflow image only needs the requirements files; the code is mounted at run time.
+.git
+.venv
+.env
+lake
+airflow/logs
+alerts
+dbt/target
+dbt/logs
+*.duckdb
+*.duckdb.wal
+terraform/.terraform
+terraform/*.tfstate*

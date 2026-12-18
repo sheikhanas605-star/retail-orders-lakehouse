@@ -1,10 +1,13 @@
-# How dbt connects. No secrets here: the S3 secret uses DuckDB's credential chain, which
-# reads AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY from the environment (the Makefile loads
-# .env), so keys never appear in this file, in `dbt debug` output or in dbt's logs.
+# How dbt connects. Two targets, picked with DBT_TARGET (default s3):
+#   s3     reads silver from the S3 bucket (make dbt on your laptop, LAKE_URI=s3://...)
+#   local  reads silver from a folder (Airflow, LAKE_URI=/opt/project/lake): no AWS keys needed
+# No secrets here: the S3 secret uses DuckDB's credential chain, which reads
+# AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY from the environment (the Makefile loads .env),
+# so keys never appear in this file, in `dbt debug` output or in dbt's logs.
 retail:
-  target: dev
+  target: "{{ env_var('DBT_TARGET', 's3') }}"
   outputs:
-    dev:
+    s3:
       type: duckdb
       path: "{{ env_var('DBT_DUCKDB_PATH', 'retail.duckdb') }}"  # the warehouse: one local file
       extensions: [httpfs, parquet, aws]                         # httpfs reads s3://, aws finds the keys
@@ -12,3 +15,6 @@ retail:
         - type: s3
           provider: credential_chain
           region: "{{ env_var('AWS_REGION', 'ap-southeast-2') }}"
+    local:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'retail.duckdb') }}"

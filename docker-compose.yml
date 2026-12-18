@@ -1,5 +1,45 @@
-# Local services. Day 1: the shop's Postgres. Airflow joins on Day 4.
-# Values come from .env (copy .env.example to .env first).
+# Local services. Values come from .env (copy .env.example to .env first).
+#   make up          -> only the shop's Postgres
+#   make airflow-up  -> also Airflow (the "airflow" profile)
+#
+# Airflow is the official docker-compose for 3.4.1, cut down: LocalExecutor (tasks run inside
+# the scheduler container), so no Redis, no Celery worker, no triggerer (no deferrable tasks).
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: airflow/Dockerfile
+  image: retail-airflow:3.4.1
+  profiles: [airflow]
+  user: "${AIRFLOW_UID:-50000}:0"   # your WSL user id, so files written to the repo stay yours
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@airflow-db/airflow
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/project/airflow/dags
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API_AUTH__JWT_SECRET: local-dev-only-not-a-real-secret
+    AIRFLOW__API_AUTH__JWT_ISSUER: airflow
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # What the pipeline tasks need: the shop database (by its service name), a local lake
+    # inside the repo, and dbt's "local" target (no S3, so no AWS keys in Airflow).
+    PGHOST: postgres
+    PGPORT: "5432"
+    PGUSER: ${POSTGRES_USER}
+    PGPASSWORD: ${POSTGRES_PASSWORD}
+    PGDATABASE: ${POSTGRES_DB}
+    LAKE_URI: /opt/project/lake
+    DBT_TARGET: local
+  volumes:
+    - .:/opt/project                      # the repo: code, DAGs, lake, dbt project
+    - ./airflow/logs:/opt/airflow/logs    # task logs, readable from Windows too
+  depends_on: &airflow-depends-on
+    airflow-db:
+      condition: service_healthy
+    postgres:
+      condition: service_healthy
 
 services:
   postgres:
@@ -21,5 +61,83 @@ services:
       timeout: 3s
       retries: 10
 
+  # Airflow's own metadata (DAG runs, task states). Separate from the shop's data on purpose.
+  airflow-db:
+    image: postgres:16
+    profiles: [airflow]
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-off: creates/upgrades Airflow's tables and the login user (airflow / airflow), then exits.
+  airflow-init:
+    <<: *airflow-common
+    command: version
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: airflow
+      _AIRFLOW_WWW_USER_PASSWORD: airflow
+
+  # The web UI and the API that running tasks report back to. http://localhost:8080
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Decides what runs when, and (LocalExecutor) runs the tasks itself.
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Reads the files in airflow/dags and turns them into DAGs.
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
 volumes:
   pgdata:
+  airflow-db:

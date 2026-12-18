@@ -2,7 +2,7 @@
 START ?= 2026-11-15
 END   ?= 2026-12-14
 
-.PHONY: venv up down psql history extract check silver dbt-debug dbt freshness revenue test lint reset
+.PHONY: venv up down psql history extract check silver dbt-debug dbt freshness revenue airflow-up airflow-down test lint reset
 
 venv:            ## create the virtual environment and install packages
 	python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
@@ -44,6 +44,12 @@ freshness:       ## is silver recent enough? (warn after 1 day, error after 3)
 
 revenue:         ## one day's revenue: dbt mart vs Postgres (DATE=YYYY-MM-DD)
 	python -m scripts.check_revenue --date $(DATE)
+
+airflow-up:      ## build the Airflow image (first time takes a few minutes) and start it: http://localhost:8080
+	mkdir -p airflow/logs && docker compose --profile airflow up -d --build
+
+airflow-down:    ## stop Airflow and Postgres (data is kept in the volumes)
+	docker compose --profile airflow down
 
 test:            ## unit tests
 	pytest -q

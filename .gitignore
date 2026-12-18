@@ -28,6 +28,10 @@ dbt/.user.yml
 *.duckdb
 *.duckdb.wal
 
+# Airflow (Day 4): task logs and the failure alerts file
+airflow/logs/
+alerts/
+
 # Editors and OS
 .vscode/
 .idea/
