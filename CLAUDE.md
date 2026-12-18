@@ -91,7 +91,15 @@ quarantine per table per day; normal days peak at 2.2%) runs before dbt. Failure
 `make rerun DATE=2026-12-14` -> order_items 33.9% quarantined, check_quality failed, dbt skipped, line in
 `alerts/alerts.log`; `make demo-fix` + rerun -> green and identical to before.
 S3 still holds the Day 1-3 lake (all-at-once extract); the Airflow lake with history is only local so far.
-Next: Day 5 (CI and README).
+Day 5 is done (19 Dec 2026): `.github/workflows/ci.yml` runs ruff, pytest and the pipeline on 3 days
+(empty Postgres service, local lake via absolute LAKE_URI, dbt target local, no AWS keys): first GitHub run
+green in 120 s (install 46 s, Spark 20 s, tests 19 s, dbt 8 s). README rewritten with mermaid architecture,
+DAG and lineage diagrams, 3-command quickstart, quality checks, design decisions, measured numbers, 100x,
+limitations. Makefile: dbt gets an absolute local lake path; `up`/`airflow-up` use --wait; `backfill`
+reserializes and unpauses the DAG first. A visual guide for Anas (BigQuery comparisons, interview Q&A)
+is a private claude.ai artifact: https://claude.ai/artifact/TnswJNsWqVZfsbrZsTFcVJ
+Screenshots (Airflow grid, alert) are not in the README yet: they need a browser, so Anas can add them.
+Next: Day 6 (walkthrough of each file with Anas, mock interview).
 
 - [x] **Day 1: source and bronze.** `make up && make history && make extract && make check && make test`.
   Done when `make check` shows `ok` for all five tables and rerunning a date changes nothing.
@@ -113,7 +121,7 @@ Next: Day 5 (CI and README).
   venv. DAG `retail_daily`: generate -> extract (TaskGroup, one task per table) -> bronze_to_silver -> dbt build ->
   row-count check, all using `{{ ds }}`. Retries, task timeouts, `on_failure_callback` alert. Done when a 30-day backfill
   is green, a rerun changes nothing, and a failure demo (bad-row spike -> test fails -> alert -> fix -> rerun) works.
-- [ ] **Day 5: CI and README.** GitHub Actions: ruff, pytest, `dbt build` on a small seed in local DuckDB, no AWS keys.
+- [x] **Day 5: CI and README.** GitHub Actions: ruff, pytest, `dbt build` on a small seed in local DuckDB, no AWS keys.
   README with architecture, 3-command quickstart, design decisions, data-quality checks, "what changes at 100x",
   measured numbers, screenshots (Airflow grid, alert, dbt lineage).
 - [ ] **Day 6: understanding.** Walk through each file with Anas; mock interview on the project.

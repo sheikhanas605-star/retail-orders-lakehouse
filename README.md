@@ -163,7 +163,7 @@ All measured on a Windows 11 laptop (WSL2, 16 GB RAM) and AWS ap-southeast-2, 18
 | dbt build | 51 nodes: 50 pass, 1 warning (25 customers without email) |
 | Revenue check | Postgres = dbt on 15 Nov, 1 Dec and 14 Dec (e.g. 2,104,874.31 on 14 Dec) |
 | Failure demo | 302 of 891 order lines quarantined (33.9%) → gate fails, dbt skipped, alert written |
-| Tests | 19 pytest unit tests; CI pipeline on 3 days runs in 33 s after install |
+| Tests and CI | 19 pytest unit tests; GitHub Actions runs lint, tests and the 3-day pipeline in about 2 minutes (46 s of it is installing packages) |
 
 ## What changes at 100x
 
